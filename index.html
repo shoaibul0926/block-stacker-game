@@ -503,7 +503,22 @@
   function newPiece(type) {
     return { type, rotation: 0, x: 3, y: -1 };
   }
-  function randomType() { return PIECE_TYPES[Math.floor(Math.random() * PIECE_TYPES.length)]; }
+  // 7-bag randomizer, same fairness system real Tetris implementations use:
+  // each bag contains all 7 pieces exactly once in shuffled order, so you can
+  // never get a long drought (or flood) of any one piece like pure
+  // Math.random() per-piece allows.
+  let pieceBag = [];
+  function refillBag() {
+    pieceBag = PIECE_TYPES.slice();
+    for (let i = pieceBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pieceBag[i], pieceBag[j]] = [pieceBag[j], pieceBag[i]];
+    }
+  }
+  function randomType() {
+    if (pieceBag.length === 0) refillBag();
+    return pieceBag.pop();
+  }
 
   function cellsOf(piece) {
     return SHAPES[piece.type].rot[piece.rotation].map(([cx, cy]) => [piece.x + cx, piece.y + cy]);
@@ -519,6 +534,7 @@
 
   function resetGame() {
     board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    pieceBag = [];
     current = newPiece(randomType());
     next = randomType();
     score = 0;
@@ -693,6 +709,19 @@
     }
 
     if (gameRunning) {
+      // Ghost piece: shows exactly where the current piece will land if hard
+      // dropped now, like every modern Tetris implementation — makes precise
+      // placement possible instead of guessing.
+      let ghostDrop = 0;
+      while (!collides({ ...current, y: current.y + ghostDrop + 1 })) ghostDrop++;
+      if (ghostDrop > 0) {
+        ctx.globalAlpha = 0.25;
+        for (const [x, y] of cellsOf({ ...current, y: current.y + ghostDrop })) {
+          if (y >= 0) drawCell(BOARD_LEFT + x * CELL, BOARD_TOP + y * CELL, SHAPES[current.type].color);
+        }
+        ctx.globalAlpha = 1;
+      }
+
       const color = SHAPES[current.type].color;
       for (const [x, y] of cellsOf(current)) {
         if (y >= 0) drawCell(BOARD_LEFT + x * CELL, BOARD_TOP + y * CELL, color);
